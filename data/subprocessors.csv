@@ -1,1 +1,16 @@
-
+vendor_name,subprocessor_name,tier,service_type,region
+PayPulse HR,AWS,Tier-2,Cloud Hosting,ap-south-1 (Mumbai)
+PayPulse HR,SendGrid,Tier-2,Email Delivery,US-East
+PayPulse HR,Cloudflare,Tier-2,CDN & WAF,Global
+FinDesk CRM,AWS,Tier-2,Cloud Hosting,ap-south-1 (Mumbai)
+FinDesk CRM,Cloudflare,Tier-2,CDN & WAF,Global
+FinDesk CRM,Twilio,Tier-2,SMS OTP,US-East
+MailSwift,SendGrid,Tier-2,Email Delivery,US-East
+MailSwift,AWS,Tier-2,Cloud Hosting,ap-south-1 (Mumbai)
+TrackOps,AWS,Tier-2,Cloud Hosting,ap-south-1 (Mumbai)
+TrackOps,Datadog,Tier-2,Log Analytics,US-East
+SecureID Auth,AWS,Tier-2,Cloud Hosting,ap-south-1 (Mumbai)
+SecureID Auth,Twilio,Tier-2,SMS OTP,US-East
+SecureID Auth,Cloudflare,Tier-2,CDN & WAF,Global
+SendGrid,AWS,Tier-3,Underlying Cloud,US-East
+Twilio,AWS,Tier-3,Underlying Cloud,US-East
