@@ -18,15 +18,21 @@ Built to answer three questions enterprise risk teams ask every day:
 ## Visual Walkthrough
 
 ### 1. Supply-Chain Blast Radius Map *(TPRM & Concentration Risk)*
-![Supply-Chain Blast Radius Map](screenshots/blast_radius_map.png)
+![Supply-Chain Blast Radius Map] <img width="2242" height="1216" alt="image" src="https://github.com/user-attachments/assets/ebcb05e5-11c9-4702-bcaf-fa223d96f6d9" />
+<img width="1812" height="981" alt="image" src="https://github.com/user-attachments/assets/7b156c4e-1512-4204-91e3-cc1dbc8e7d95" />
+
+
+
 *Traces cascading domino impact from **Real-World Breaches → Shared Tier-2/3 Assets → Tier-1 Vendors → Business Functions**. Click **Simulate AWS Outage** to expose a hidden Tier-3 single point of failure (100% vendor blast radius).*
 
 ### 2. Live Threat Feed *(Cyber Threat Intelligence)*
-![Live Threat Feed](screenshots/live_threat_feed.png)
+![Live Threat Feed]<img width="1069" height="1386" alt="image" src="https://github.com/user-attachments/assets/80a4a22e-36ef-47b1-8191-29cd48fd356d" />
+
 *Fetches live **CISA KEV (JSON)** and **BleepingComputer (RSS)** alerts via Python, highlights entries matching mapped vendor nodes, and provides one-click jumping straight back to the interactive blast radius map.*
 
 ### 3. Org Attack Simulator *(MITRE ATT&CK, Kill Chain & Custom Topology)*
-![Org Attack Simulator](screenshots/org_attack_simulator.png)
+![Org Attack Simulator] <img width="1719" height="1395" alt="image" src="https://github.com/user-attachments/assets/108e0503-0ea2-4d11-81e5-a7c36ade586c" />
+
 *Wave-by-wave animated propagation across a **Core → Distribution → Access** network (with three separate broadcast domains), a **Start Blank** custom architecture builder, toggleable defensive controls, **MITRE ATT&CK** badges, a **7-phase Cyber Kill Chain** bar, and **1-click Risk Register CSV export**.*
 
 ---
