@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interactive Supply-Chain Blast Radius Map</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f8fafc;
+    color: #0f172a;
+    padding: 20px;
+  }
+  .container { max-width: 1360px; margin: 0 auto; }
+
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 12px; margin-bottom: 14px;
+  }
+  h1 { font-size: 25px; font-weight: 800; letter-spacing: -0.4px; }
+  .subtitle { color: #475569; font-size: 13.5px; margin-top: 3px; }
+
+  /* Interactive Control Bar */
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: #fff; border: 2px solid #0f172a; border-radius: 10px;
+    padding: 10px 14px; margin-bottom: 16px;
+    box-shadow: 3px 3px 0 #0f172a;
+  }
+  .toolbar input[type="text"] {
+    padding: 6px 10px; border: 2px solid #0f172a; border-radius: 6px;
+    font-size: 13px; min-width: 190px; outline: none;
+  }
+  .btn {
+    padding: 6px 11px; border: 2px solid #0f172a; border-radius: 6px;
+    background: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+  .btn:hover { background: #fef3c7; transform: translateY(-1px); }
+  .btn.sim { background: #fee2e2; border-color: #991b1b; color: #7f1d1d; }
+  .btn.sim:hover { background: #fecaca; }
+  .btn.dark { background: #0f172a; color: #fff; }
+  .btn.dark:hover { background: #334155; }
+  .toggle-wrap {
+    margin-left: auto; display: flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 700;
+  }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 8px; font-size: 11.5px; font-weight: 700;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px; border-radius: 5px; border: 1.5px solid #0f172a; background: #fff;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid #0f172a; }
+
+  .workspace {
+    display: grid; grid-template-columns: 1fr 350px; gap: 18px; align-items: start;
+  }
+  @media (max-width: 1024px) {
+    .workspace { grid-template-columns: 1fr; }
+    .toggle-wrap { margin-left: 0; }
+  }
+
+  .board {
+    position: relative; background: #fff;
+    border: 2px solid #0f172a; border-radius: 12px;
+    padding: 24px 20px; min-height: 600px; overflow: hidden;
+    box-shadow: 4px 4px 0 #0f172a;
+  }
+  svg#links {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 1;
+  }
+  @keyframes flow {
+    to { stroke-dashoffset: -18; }
+  }
+  .edge-active-down { animation: flow 0.8s linear infinite; }
+  .edge-active-up { animation: flow 1.1s linear infinite; }
+
+  .columns {
+    position: relative; z-index: 2;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 34px;
+    align-items: center;
+  }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .col-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;
+    font-weight: 800; color: #334155; text-align: center;
+    padding-bottom: 6px; border-bottom: 2px dashed #cbd5e1;
+    margin-bottom: 6px;
+  }
+
+  /* roadmap.sh-style crisp boxes */
+  .node {
+    padding: 11px 13px; border: 2.5px solid #0f172a; border-radius: 8px;
+    cursor: pointer; background: #fff;
+    box-shadow: 3px 3px 0 #0f172a;
+    transition: transform 0.15s ease, opacity 0.2s ease, box-shadow 0.15s ease;
+  }
+  .node:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 #0f172a; }
+  .node .tag {
+    font-size: 9.5px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.4px; opacity: 0.8; margin-bottom: 2px;
+  }
+  .node .label { font-size: 13.5px; font-weight: 800; line-height: 1.25; }
+  .node .sub { font-size: 11px; color: #334155; margin-top: 3px; }
+
+  .type-breach { background: #fde68a; }
+  .type-asset  { background: #fef3c7; }
+  .type-vendor { background: #dbeafe; }
+  .type-func   { background: #dcfce7; }
+
+  .node.dimmed { opacity: 0.2; box-shadow: none; }
+  .node.search-hit { outline: 3px dashed #2563eb; outline-offset: 2px; }
+  .node.active-src {
+    background: #dc2626 !important; color: #fff !important;
+    border-color: #7f1d1d !important; box-shadow: 4px 4px 0 #7f1d1d !important;
+  }
+  .node.active-src .sub { color: #fee2e2; }
+  .node.active-down {
+    background: #fee2e2 !important; border-color: #dc2626 !important;
+    box-shadow: 3px 3px 0 #dc2626 !important;
+  }
+  .node.active-up {
+    background: #ffedd5 !important; border-color: #c2410c !important;
+    box-shadow: 3px 3px 0 #c2410c !important;
+  }
+
+  /* Side Detail Panel */
+  .panel {
+    background: #fff; border: 2px solid #0f172a; border-radius: 12px;
+    padding: 18px; box-shadow: 4px 4px 0 #0f172a;
+    position: sticky; top: 18px;
+  }
+  .panel h2 { font-size: 17px; font-weight: 800; margin-bottom: 6px; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 800;
+    padding: 3px 8px; border-radius: 4px; border: 1.5px solid #0f172a;
+    margin-bottom: 10px;
+  }
+  .badge-crit { background: #fecaca; color: #7f1d1d; }
+  .badge-high { background: #fde68a; color: #78350f; }
+  .badge-info { background: #e0e7ff; color: #1e3a8a; }
+
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat {
+    background: #f8fafc; border: 1.5px solid #0f172a; border-radius: 8px;
+    padding: 8px 4px; text-align: center;
+  }
+  .stat .num { font-size: 19px; font-weight: 800; color: #dc2626; }
+  .stat .lbl { font-size: 10px; color: #475569; font-weight: 700; text-transform: uppercase; }
+
+  .section { margin-top: 12px; }
+  .section h3 {
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px;
+    color: #64748b; font-weight: 800; margin-bottom: 4px;
+  }
+  .section p, .section li { font-size: 12.5px; line-height: 1.45; color: #1e293b; }
+  .section ul { padding-left: 16px; }
+  .control-box {
+    background: #f0fdf4; border: 1.5px solid #166534; border-radius: 6px;
+    padding: 8px 10px; font-size: 12px; color: #14532d; line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div>
+      <h1>Supply-Chain Blast Radius Map</h1>
+      <p class="subtitle">Click any box to trace upstream triggers &amp; downstream cascading impact across vendors and business functions.</p>
+    </div>
+    <div class="legend">
+      <span class="pill"><span class="dot" style="background:#dc2626"></span>Selected</span>
+      <span class="pill"><span class="dot" style="background:#ffedd5"></span>Upstream Cause</span>
+      <span class="pill"><span class="dot" style="background:#fee2e2"></span>Downstream Impact</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <input type="text" id="searchInput" placeholder="Search node (e.g., AWS, CRM)..." oninput="searchNodes(this.value)" />
+    <button class="btn sim" onclick="highlightChain('a_aws')">Simulate AWS Outage</button>
+    <button class="btn sim" onclick="highlightChain('b_drift')">Salesloft Drift</button>
+    <button class="btn sim" onclick="highlightChain('b_crowdstrike')">CrowdStrike</button>
+    <button class="btn sim" onclick="highlightChain('b_moveit')">MOVEit</button>
+    <button class="btn dark" onclick="resetView()">Reset</button>
+    <label class="toggle-wrap">
+      <input type="checkbox" id="downstreamOnly" onchange="reapplyCurrent()" />
+      Downstream Impact Only
+    </label>
+  </div>
+
+  <div class="workspace">
+    <div class="board" id="board">
+      <svg id="links"></svg>
+      <div class="columns">
+        <div class="col" id="col-breach"><div class="col-title">1. Real-World Triggers</div></div>
+        <div class="col" id="col-asset"><div class="col-title">2. Shared Asset / Tier-2/3</div></div>
+        <div class="col" id="col-vendor"><div class="col-title">3. Direct Vendors (Tier-1)</div></div>
+        <div class="col" id="col-func"><div class="col-title">4. Business Impact</div></div>
+      </div>
+    </div>
+
+    <aside class="panel" id="panel"></aside>
+  </div>
+
+</div>
+
+<script>
+const NODES = [
+  {
+    id: "b_drift", col: "breach", type: "type-breach", tag: "Aug 2025 Breach",
+    label: "Salesloft Drift Attack", sub: "700+ orgs via OAuth tokens", risk: "Critical",
+    summary: "Attackers stole OAuth/refresh tokens from the Drift AI chat integration to bypass MFA and pull Salesforce, Google Workspace, and Slack data—exposing contacts, support cases, and embedded secrets.",
+    controls: "ISO 27001:2022 A.5.15 (Access Control), A.5.17 (Auth Info), short-lived OAuth tokens, and third-party integration audits."
+  },
+  {
+    id: "b_crowdstrike", col: "breach", type: "type-breach", tag: "Jul 2024 Outage",
+    label: "CrowdStrike Update", sub: "~8.5M Windows devices hit", risk: "Critical",
+    summary: "A defective Channel File 291 update crashed Windows hosts globally, grounding flights and disrupting banking, healthcare, and retail operations—pure concentration and change-management risk.",
+    controls: "ISO 27001:2022 A.5.30 (ICT Continuity), A.8.32 (Change Management), staged rollout rings, and offline recovery playbooks."
+  },
+  {
+    id: "b_moveit", col: "breach", type: "type-breach", tag: "May 2023 Breach",
+    label: "MOVEit Transfer", sub: "2,559+ orgs & 66M+ records", risk: "Critical",
+    summary: "A zero-day vulnerability in a widely shared managed file-transfer tool enabled bulk theft of employee, payroll, and customer records across thousands of organizations simultaneously.",
+    controls: "ISO 27001:2022 A.5.19–A.5.22 (Supplier Relationships), A.8.8 (Vulnerability Mgmt), and vendor SBOM tracking."
+  },
+  {
+    id: "a_oauth", col: "asset", type: "type-asset", tag: "Tier-2 Asset",
+    label: "OAuth / SaaS Connectors", sub: "Trusted API integrations", risk: "High",
+    summary: "Shared integrations holding long-lived API tokens. If abused, attackers pivot into connected CRMs and email platforms without triggering user MFA.",
+    controls: "Least-privilege OAuth scopes, automated token rotation, and anomaly alerts on bulk API exports."
+  },
+  {
+    id: "a_endpoint", col: "asset", type: "type-asset", tag: "Tier-2 Agent",
+    label: "Endpoint Security Agent", sub: "Kernel-level Windows fleet", risk: "Critical",
+    summary: "A single agent deployed across corporate laptops and servers creates systemic availability risk if a faulty update ships globally.",
+    controls: "Phased update rings, rollback procedures, and BitLocker recovery key backups."
+  },
+  {
+    id: "a_mft", col: "asset", type: "type-asset", tag: "Tier-2 Tool",
+    label: "Managed File Transfer", sub: "Bulk payroll & KYC exchange", risk: "Critical",
+    summary: "Centralized file-exchange hub used by HR and banking vendors to move sensitive spreadsheets and PII batches.",
+    controls: "Network segmentation, rapid patch SLAs, minimal data retention, and zero-trust file scanning."
+  },
+  {
+    id: "a_aws", col: "asset", type: "type-asset", tag: "Tier-3 Cloud",
+    label: "AWS (ap-south-1)", sub: "Single point of failure", risk: "Critical",
+    summary: "Hidden Tier-3 concentration point. Even separate Tier-1 vendors frequently depend on the same cloud provider/region—creating correlated outage risk.",
+    controls: "ISO 27001:2022 A.5.30, multi-region failover, and concentration risk caps in TPRM policy."
+  },
+  {
+    id: "v_crm", col: "vendor", type: "type-vendor", tag: "Tier-1 • Critical",
+    label: "FinDesk CRM", sub: "Data: PII + KYC records", risk: "Critical",
+    summary: "Handles customer onboarding and KYC records. Exposed to OAuth connector abuse, MFT risk, and cloud hosting outages.",
+    controls: "Contractual breach-notification SLA (24–72 hrs), SOC 2 Type II review, and API activity monitoring."
+  },
+  {
+    id: "v_sso", col: "vendor", type: "type-vendor", tag: "Tier-1 • Critical",
+    label: "SecureID Auth (SSO)", sub: "Data: Credentials + PII", risk: "Critical",
+    summary: "Single Sign-On provider. If compromised or unavailable, employees and customers are locked out across core apps.",
+    controls: "Break-glass admin accounts, phishing-resistant MFA, and backup IdP plan."
+  },
+  {
+    id: "v_payroll", col: "vendor", type: "type-vendor", tag: "Tier-1 • Critical",
+    label: "PayPulse HR", sub: "Data: PII + Financial", risk: "Critical",
+    summary: "Processes salaries and employee PII using managed file transfer and cloud hosting.",
+    controls: "DPDP Act 2023 data-fiduciary review, encryption at rest, and sub-processor disclosure clause."
+  },
+  {
+    id: "v_mail", col: "vendor", type: "type-vendor", tag: "Tier-1 • Medium",
+    label: "MailSwift", sub: "Data: Email + Metadata", risk: "High",
+    summary: "Sends customer OTPs, alerts, and onboarding emails. Dependent on shared cloud infrastructure.",
+    controls: "Secondary email relay provider and DMARC/DKIM enforcement."
+  },
+  {
+    id: "f_onboarding", col: "func", type: "type-func", tag: "Impact Zone",
+    label: "Customer Onboarding", sub: "Revenue + KYC compliance", risk: "Critical",
+    summary: "Stalled sign-ups, lost revenue, and regulatory breach disclosures if KYC data leaks.",
+    controls: "BCP/DR runbook, manual fallback KYC workflow, and incident communication plan."
+  },
+  {
+    id: "f_login", col: "func", type: "type-func", tag: "Impact Zone",
+    label: "Employee & App Access", sub: "Full org productivity", risk: "Critical",
+    summary: "Workforce lockout across internal tools, support desks, and financial systems.",
+    controls: "Tested RTO/RPO targets and local emergency access procedures."
+  },
+  {
+    id: "f_payroll", col: "func", type: "type-func", tag: "Impact Zone",
+    label: "Payroll & HR Data", sub: "Legal + trust impact", risk: "Critical",
+    summary: "Salary delays, employee PII exposure, phishing risk, and DPDP Act / GDPR scrutiny.",
+    controls: "Offline encrypted backups, breach notification readiness, and cyber insurance."
+  },
+  {
+    id: "f_comms", col: "func", type: "type-func", tag: "Impact Zone",
+    label: "Customer Comms & OTP", sub: "Transaction verification", risk: "High",
+    summary: "Failed login OTPs, delayed transaction alerts, and support ticket surge.",
+    controls: "Multi-channel failover (SMS + email + authenticator app)."
+  }
+];
+
+const EDGES = [
+  ["b_drift", "a_oauth"], ["b_crowdstrike", "a_endpoint"], ["b_moveit", "a_mft"],
+  ["a_oauth", "v_crm"], ["a_oauth", "v_mail"],
+  ["a_endpoint", "v_sso"], ["a_endpoint", "v_payroll"],
+  ["a_mft", "v_payroll"], ["a_mft", "v_crm"],
+  ["a_aws", "v_crm"], ["a_aws", "v_sso"], ["a_aws", "v_payroll"], ["a_aws", "v_mail"],
+  ["v_crm", "f_onboarding"], ["v_sso", "f_login"],
+  ["v_payroll", "f_payroll"], ["v_mail", "f_comms"], ["v_sso", "f_comms"]
+];
+
+const nodeMap = Object.fromEntries(NODES.map(n => [n.id, n]));
+const totalVendors = NODES.filter(n => n.col === "vendor").length;
+const totalFuncs = NODES.filter(n => n.col === "func").length;
+let currentNodeId = null;
+
+// Render boxes
+NODES.forEach(n => {
+  const el = document.createElement("div");
+  el.className = `node ${n.type}`;
+  el.id = `node-${n.id}`;
+  el.title = `Click to trace blast radius for ${n.label}`;
+  el.innerHTML = `<div class="tag">${n.tag}</div><div class="label">${n.label}</div><div class="sub">${n.sub}</div>`;
+  el.onclick = () => highlightChain(n.id);
+  document.getElementById(`col-${n.col}`).appendChild(el);
+});
+
+function renderDefaultPanel() {
+  document.getElementById("panel").innerHTML = `
+    <h2>Interactive Blast Radius</h2>
+    <span class="badge badge-info">Zero-AI • Rule-Based Graph</span>
+    <div class="stat-row">
+      <div class="stat"><div class="num">${NODES.length}</div><div class="lbl">Nodes</div></div>
+      <div class="stat"><div class="num">${totalVendors}</div><div class="lbl">Vendors</div></div>
+      <div class="stat"><div class="num">${totalFuncs}</div><div class="lbl">Functions</div></div>
+    </div>
+    <div class="section">
+      <h3>How to Demo This</h3>
+      <ul>
+        <li>Click <strong>Simulate AWS Outage</strong> to show a hidden Tier-3 single point of failure (100% vendor blast radius).</li>
+        <li>Click any <strong>Real-World Breach</strong> on the left to trace its cascading path to business functions.</li>
+        <li>Toggle <strong>Downstream Impact Only</strong> to focus purely on what breaks if X goes down.</li>
+      </ul>
+    </div>
+  `;
+}
+
+function drawEdges(downEdges = null, upEdges = null) {
+  const boardRect = document.getElementById("board").getBoundingClientRect();
+  const svg = document.getElementById("links");
+  svg.innerHTML = "";
+  const isFiltering = Boolean(downEdges || upEdges);
+
+  EDGES.forEach(([from, to]) => {
+    const a = document.getElementById(`node-${from}`).getBoundingClientRect();
+    const b = document.getElementById(`node-${to}`).getBoundingClientRect();
+    const x1 = a.right - boardRect.left;
+    const y1 = a.top + a.height / 2 - boardRect.top;
+    const x2 = b.left - boardRect.left;
+    const y2 = b.top + b.height / 2 - boardRect.top;
+    const dx = Math.max(36, (x2 - x1) * 0.5);
+
+    const key = `${from}->${to}`;
+    const isDown = downEdges && downEdges.has(key);
+    const isUp = upEdges && upEdges.has(key);
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+    path.setAttribute("fill", "none");
+
+    if (isDown) {
+      path.setAttribute("stroke", "#dc2626");
+      path.setAttribute("stroke-width", "3.2");
+      path.setAttribute("stroke-dasharray", "7,5");
+      path.classList.add("edge-active-down");
+    } else if (isUp) {
+      path.setAttribute("stroke", "#ea580c");
+      path.setAttribute("stroke-width", "2.8");
+      path.setAttribute("stroke-dasharray", "6,5");
+      path.classList.add("edge-active-up");
+    } else {
+      path.setAttribute("stroke", "#94a3b8");
+      path.setAttribute("stroke-width", "1.8");
+      path.setAttribute("stroke-opacity", isFiltering ? "0.14" : "0.65");
+      path.setAttribute("stroke-dasharray", "4,4");
+    }
+    svg.appendChild(path);
+  });
+}
+
+function trace(startId, dir) {
+  const visited = new Set([startId]);
+  const edges = new Set();
+  const q = [startId];
+  while (q.length) {
+    const cur = q.shift();
+    EDGES.forEach(([u, v]) => {
+      if (dir === "down" && u === cur) {
+        edges.add(`${u}->${v}`);
+        if (!visited.has(v)) { visited.add(v); q.push(v); }
+      }
+      if (dir === "up" && v === cur) {
+        edges.add(`${u}->${v}`);
+        if (!visited.has(u)) { visited.add(u); q.push(u); }
+      }
+    });
+  }
+  return { visited, edges };
+}
+
+function highlightChain(id) {
+  currentNodeId = id;
+  const downOnly = document.getElementById("downstreamOnly").checked;
+  const down = trace(id, "down");
+  const up = downOnly ? { visited: new Set(), edges: new Set() } : trace(id, "up");
+
+  NODES.forEach(n => {
+    const el = document.getElementById(`node-${n.id}`);
+    el.classList.remove("dimmed", "active-src", "active-down", "active-up");
+    if (n.id === id) el.classList.add("active-src");
+    else if (down.visited.has(n.id)) el.classList.add("active-down");
+    else if (up.visited.has(n.id)) el.classList.add("active-up");
+    else el.classList.add("dimmed");
+  });
+
+  drawEdges(down.edges, up.edges);
+
+  const info = nodeMap[id];
+  const hitVendors = [...down.visited].filter(x => x !== id && nodeMap[x].col === "vendor").map(x => nodeMap[x].label);
+  const hitFuncs = [...down.visited].filter(x => x !== id && nodeMap[x].col === "func").map(x => nodeMap[x].label);
+  const upSources = [...up.visited].filter(x => x !== id).map(x => nodeMap[x].label);
+  const blastPct = Math.round((hitFuncs.length / totalFuncs) * 100);
+  const badgeClass = info.risk === "Critical" ? "badge-crit" : "badge-high";
+
+  document.getElementById("panel").innerHTML = `
+    <h2>${info.label}</h2>
+    <span class="badge ${badgeClass}">${info.risk} Risk • ${info.tag}</span>
+    <div class="stat-row">
+      <div class="stat"><div class="num">${hitVendors.length}</div><div class="lbl">Vendors</div></div>
+      <div class="stat"><div class="num">${hitFuncs.length}</div><div class="lbl">Functions</div></div>
+      <div class="stat"><div class="num">${blastPct}%</div><div class="lbl">Blast %</div></div>
+    </div>
+    <div class="section">
+      <h3>Context / What Happened</h3>
+      <p>${info.summary}</p>
+    </div>
+    ${hitFuncs.length || hitVendors.length ? `
+    <div class="section">
+      <h3>Downstream Impact (If X Fails)</h3>
+      <ul>
+        ${hitVendors.length ? `<li><strong>Vendors Hit:</strong> ${hitVendors.join(", ")}</li>` : ""}
+        ${hitFuncs.length ? `<li><strong>Business Functions:</strong> ${hitFuncs.join(", ")}</li>` : ""}
+      </ul>
+    </div>` : ""}
+    ${upSources.length ? `
+    <div class="section">
+      <h3>Upstream Triggers / Dependencies</h3>
+      <p>${upSources.join(", ")}</p>
+    </div>` : ""}
+    <div class="section">
+      <h3>Mitigation &amp; GRC Controls</h3>
+      <div class="control-box">${info.controls}</div>
+    </div>
+  `;
+}
+
+function reapplyCurrent() {
+  if (currentNodeId) highlightChain(currentNodeId);
+}
+
+function searchNodes(q) {
+  const query = q.trim().toLowerCase();
+  NODES.forEach(n => {
+    const el = document.getElementById(`node-${n.id}`);
+    const match = query && (`${n.label} ${n.sub} ${n.tag}`.toLowerCase().includes(query));
+    el.classList.toggle("search-hit", Boolean(match));
+  });
+}
+
+function resetView() {
+  currentNodeId = null;
+  document.getElementById("searchInput").value = "";
+  NODES.forEach(n => {
+    document.getElementById(`node-${n.id}`).classList.remove("dimmed", "active-src", "active-down", "active-up", "search-hit");
+  });
+  drawEdges();
+  renderDefaultPanel();
+}
+
+renderDefaultPanel();
+window.addEventListener("load", () => drawEdges());
+window.addEventListener("resize", () => {
+  if (currentNodeId) reapplyCurrent();
+  else drawEdges();
+});
+</script>
+</body>
+</html>
