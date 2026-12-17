@@ -1,1 +1,6 @@
-
+vendor_id,vendor_name,business_function,data_classification,criticality
+V1,PayPulse HR,Payroll & Attendance,PII + Financial,Critical
+V2,FinDesk CRM,Customer Onboarding,PII + KYC,Critical
+V3,MailSwift,Transactional Emails,Email + Metadata,Medium
+V4,TrackOps,App Monitoring & Logs,System Logs,High
+V5,SecureID Auth,SSO & Login,Credentials + PII,Critical
