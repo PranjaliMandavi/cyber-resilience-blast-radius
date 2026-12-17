@@ -1,1 +1,1 @@
-# nth-party-blast-radius-
+# nth-party-blast-radius
