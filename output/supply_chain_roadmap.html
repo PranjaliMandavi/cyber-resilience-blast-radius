@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Cyber Resilience &amp; Blast Radius Platform</title>
 <script src="live_alerts_data.js"></script>
+<!-- SheetJS library for reading & downloading Excel (.xlsx/.xls/.csv) in the browser -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -62,6 +64,12 @@
   .toggle-wrap {
     margin-left: auto; display: flex; align-items: center; gap: 6px;
     font-size: 12px; font-weight: 700;
+  }
+
+  .status-msg {
+    font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 8px;
+    border: 2px solid #166534; background: #f0fdf4; color: #14532d;
+    margin-bottom: 12px; display: none;
   }
 
   .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11.5px; font-weight: 700; }
@@ -367,6 +375,9 @@
   <div id="map-view">
     <div class="toolbar">
       <input type="text" id="searchInput" placeholder="Search node (e.g., AWS, CRM)..." oninput="searchNodes(this.value)" />
+      <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" style="display:none;" onchange="importExcel(event)" />
+      <button class="btn ok" onclick="document.getElementById('excelInput').click()">📂 Import Excel</button>
+      <button class="btn blue" onclick="downloadExcelTemplate()">⬇ Excel Template</button>
       <button class="btn ok" onclick="openBuilder('node')">+ Add Node / Link</button>
       <button class="btn sim" onclick="highlightChain('a_aws')">Simulate AWS Outage</button>
       <button class="btn sim" onclick="highlightChain('b_drift')">Salesloft Drift</button>
@@ -375,6 +386,9 @@
       <button class="btn dark" onclick="resetView()">Reset</button>
       <label class="toggle-wrap"><input type="checkbox" id="downstreamOnly" onchange="reapplyCurrent()" /> Downstream Impact Only</label>
     </div>
+
+    <div class="status-msg" id="statusMsg"></div>
+
     <div class="workspace">
       <div class="board" id="board">
         <svg id="links" class="links-svg"></svg>
@@ -558,7 +572,7 @@
 
 <script>
 /* =====================================================================
-   TAB 1: SUPPLY-CHAIN BLAST RADIUS MAP (WITH CUSTOM NODE/LINK BUILDER)
+   TAB 1: SUPPLY-CHAIN BLAST RADIUS MAP (EXCEL + CUSTOM NODE/LINK BUILDER)
 ===================================================================== */
 const STORAGE_KEY = "supply_chain_custom_map_v1";
 const COL_META = {
@@ -633,6 +647,104 @@ let totalVendors = 0;
 let totalFuncs = 0;
 let currentNodeId = null;
 
+function showStatus(msg, isError = false) {
+  const el = document.getElementById("statusMsg");
+  el.textContent = msg;
+  el.style.display = "block";
+  el.style.borderColor = isError ? "#991b1b" : "#166534";
+  el.style.background = isError ? "#fef2f2" : "#f0fdf4";
+  el.style.color = isError ? "#7f1d1d" : "#14532d";
+  clearTimeout(showStatus._t);
+  showStatus._t = setTimeout(() => { el.style.display = "none"; }, 5500);
+}
+
+function downloadExcelTemplate() {
+  if (typeof XLSX === "undefined") {
+    showStatus("Excel library did not load. Check your internet connection and refresh the page.", true);
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  const nodeRows = NODES.map(n => ({
+    id: n.id,
+    col: n.col,
+    tag: n.tag || "",
+    label: n.label || "",
+    sub: n.sub || "",
+    risk: n.risk || "High",
+    summary: n.summary || "",
+    controls: n.controls || ""
+  }));
+  const linkRows = EDGES.map(([from, to]) => ({ from, to }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(nodeRows), "Nodes");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linkRows), "Links");
+  XLSX.writeFile(wb, "supply_chain_template.xlsx");
+  showStatus("Downloaded supply_chain_template.xlsx! Edit the Nodes & Links sheets, then click Import Excel.");
+}
+
+function importExcel(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (typeof XLSX === "undefined") {
+    showStatus("Excel library did not load. Check your internet connection and refresh the page.", true);
+    event.target.value = "";
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+      const nodeSheetName = wb.SheetNames.find(s => s.toLowerCase().includes("node")) || wb.SheetNames[0];
+      const linkSheetName = wb.SheetNames.find(s => s.toLowerCase().includes("link") || s.toLowerCase().includes("edge"));
+
+      const rawNodes = XLSX.utils.sheet_to_json(wb.Sheets[nodeSheetName], { defval: "" });
+      const parsedNodes = rawNodes
+        .filter(r => String(r.id || "").trim() !== "")
+        .map(r => {
+          const rawCol = String(r.col || "vendor").trim().toLowerCase();
+          const col = COL_META[rawCol] ? rawCol : "vendor";
+          return {
+            id: String(r.id).trim(),
+            col,
+            type: COL_META[col].type,
+            tag: String(r.tag || COL_META[col].tag).trim(),
+            label: String(r.label || r.id).trim(),
+            sub: String(r.sub || "").trim(),
+            risk: String(r.risk || "High").trim(),
+            summary: String(r.summary || "").trim(),
+            controls: String(r.controls || "").trim(),
+            custom: true
+          };
+        });
+
+      let parsedEdges = [];
+      if (linkSheetName) {
+        const rawEdges = XLSX.utils.sheet_to_json(wb.Sheets[linkSheetName], { defval: "" });
+        parsedEdges = rawEdges
+          .filter(r => String(r.from || "").trim() && String(r.to || "").trim())
+          .map(r => [String(r.from).trim(), String(r.to).trim()]);
+      }
+
+      if (!parsedNodes.length) {
+        showStatus("No valid rows found in the Nodes sheet. Required headers: id, col, label (plus tag, sub, risk, summary, controls).", true);
+        event.target.value = "";
+        return;
+      }
+
+      NODES = parsedNodes;
+      EDGES = parsedEdges;
+      currentNodeId = null;
+      saveState();
+      renderBoard();
+      showStatus(`Imported ${NODES.length} nodes and ${EDGES.length} links from ${file.name}!`);
+    } catch (err) {
+      showStatus("Could not read Excel file: " + err.message, true);
+    }
+    event.target.value = "";
+  };
+  reader.readAsArrayBuffer(file);
+}
+
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -656,16 +768,17 @@ function renderBoard() {
     document.getElementById(`col-${col}`).innerHTML = `<div class="col-title">${COL_META[col].title}</div>`;
   });
   NODES.forEach(n => {
+    const colKey = COL_META[n.col] ? n.col : "vendor";
     const el = document.createElement("div");
-    el.className = `node ${n.type}`;
+    el.className = `node ${n.type || COL_META[colKey].type}`;
     el.id = `node-${n.id}`;
     const delBtn = n.custom ? `<span class="del-btn" title="Delete custom node" onclick="deleteCustomNode(event, '${n.id}')">×</span>` : "";
-    el.innerHTML = `${delBtn}<div class="tag">${n.tag}</div><div class="label">${n.label}</div><div class="sub">${n.sub || ""}</div>`;
+    el.innerHTML = `${delBtn}<div class="tag">${n.tag || ""}</div><div class="label">${n.label}</div><div class="sub">${n.sub || ""}</div>`;
     el.onclick = () => highlightChain(n.id);
-    document.getElementById(`col-${n.col}`).appendChild(el);
+    document.getElementById(`col-${colKey}`).appendChild(el);
   });
   if (currentNodeId && nodeMap[currentNodeId]) reapplyCurrent();
-  else { currentNodeId = null; renderDefaultPanel(); drawEdges(); }
+  else { currentNodeId = null; renderDefaultPanel(); requestAnimationFrame(() => drawEdges()); }
 }
 
 function renderDefaultPanel() {
@@ -682,12 +795,12 @@ function renderDefaultPanel() {
     <div class="section">
       <h3>How to Explore</h3>
       <ul>
-        <li>Click <strong>+ Add Node / Link</strong> to add your organization's custom triggers, assets, vendors, or impact zones (saved in <code>localStorage</code>).</li>
+        <li>Click <strong>⬇ Excel Template</strong>, edit the <code>Nodes</code> &amp; <code>Links</code> sheets, then click <strong>📂 Import Excel</strong> to redraw this entire map automatically.</li>
+        <li>Or use <strong>+ Add Node / Link</strong> to edit directly in the browser (saved in <code>localStorage</code>).</li>
         <li>Click <strong>Simulate AWS Outage</strong> to uncover a hidden Tier-3 single point of failure (100% vendor blast radius).</li>
-        <li>Use <strong>Tab 2</strong> for live CISA KEV + BleepingComputer alerts and <strong>Tab 3</strong> to simulate internal org attacks.</li>
       </ul>
     </div>
-    ${customCount ? `<div class="section"><div class="control-box"><strong>${customCount} custom node(s)</strong> saved locally in your browser.</div></div>` : ""}
+    ${customCount ? `<div class="section"><div class="control-box"><strong>${customCount} custom/imported node(s)</strong> saved locally in your browser.</div></div>` : ""}
   `;
 }
 
@@ -735,8 +848,8 @@ function trace(startId, dir) {
   while (q.length) {
     const cur = q.shift();
     EDGES.forEach(([u, v]) => {
-      if (dir === "down" && u === cur) { edges.add(`${u}->${v}`); if (!visited.has(v)) { visited.add(v); q.push(v); } }
-      if (dir === "up" && v === cur) { edges.add(`${u}->${v}`); if (!visited.has(u)) { visited.add(u); q.push(u); } }
+      if (dir === "down" && u === cur && nodeMap[v]) { edges.add(`${u}->${v}`); if (!visited.has(v)) { visited.add(v); q.push(v); } }
+      if (dir === "up" && v === cur && nodeMap[u]) { edges.add(`${u}->${v}`); if (!visited.has(u)) { visited.add(u); q.push(u); } }
     });
   }
   return { visited, edges };
